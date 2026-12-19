@@ -1,0 +1,41 @@
+name: Weekly Neon DB Backup
+
+on:
+  schedule:
+    # Chạy tự động mỗi Chủ nhật lúc 03:00 sáng giờ VN (20:00 UTC Thứ 7)
+    - cron: '0 20 * * 6'
+  workflow_dispatch: # Cho phép bấm chạy tay bất cứ lúc nào
+
+permissions:
+  contents: write
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Dump Neon PostgreSQL 18 database
+        env:
+          NEON_URL: ${{ secrets.NEON_DATABASE_URL_UNPOOLED }}
+        run: |
+          DATE=$(date -u +%Y-%m-%d)
+          TAG="backup-$(date -u +%Y-%m-%d-%H%M)"
+          FILE="vocabmaster-${DATE}.dump"
+
+          docker run --rm -e PGURL="$NEON_URL" postgres:18 \
+            sh -c 'pg_dump "$PGURL" -Fc --no-owner --no-acl' > "$FILE"
+
+          ls -lh "$FILE"
+          echo "BACKUP_FILE=$FILE" >> $GITHUB_ENV
+          echo "BACKUP_TAG=$TAG" >> $GITHUB_ENV
+          echo "BACKUP_DATE=$DATE" >> $GITHUB_ENV
+
+      - name: Upload backup to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$BACKUP_TAG" "$BACKUP_FILE" \
+            --title "Backup $BACKUP_DATE" \
+            --notes "Automated PostgreSQL 18 backup from Neon (VocabMaster)."
